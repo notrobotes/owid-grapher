@@ -263,7 +263,8 @@ export class ScatterPointsWithLabels extends React.Component<ScatterPointsWithLa
                 series,
                 this.isSubtleForeground,
                 this.hideConnectedScatterLines,
-                this.baseFontSize
+                this.baseFontSize,
+                this.hideEntityLabels
             )
             series.allLabels = [series.startLabel]
                 .concat(series.midLabels)
@@ -288,9 +289,6 @@ export class ScatterPointsWithLabels extends React.Component<ScatterPointsWithLa
         if (this.hideScatterLabels) {
             this.hideLabels(labelsByPriority, this.hoveredSeriesNames.length)
         }
-        if (this.hideEntityLabels) {
-            this.hideEndLabels(labelsByPriority)
-        }
 
         this.hideCollidingLabelsByPriority(labelsByPriority)
 
@@ -303,12 +301,6 @@ export class ScatterPointsWithLabels extends React.Component<ScatterPointsWithLa
     ): void {
         labelsByPriority
             .filter((label) => !(label.series.isHover && nHoveredLabels === 1))
-            .forEach((label) => (label.isHidden = true))
-    }
-
-    private hideEndLabels(labelsByPriority: ScatterLabel[]): void {
-        labelsByPriority
-            .filter((label) => label.isEnd)
             .forEach((label) => (label.isHidden = true))
     }
 

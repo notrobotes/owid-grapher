@@ -16,8 +16,11 @@ import {
     yearDef,
 } from "@ourworldindata/core-table"
 import { InteractionState } from "../interaction/InteractionState.js"
+import { Bounds } from "@ourworldindata/utils"
 import {
     ScatterPlotManager,
+    ScatterPointsWithLabelsProps,
+    ScatterLabel,
     SCATTER_POINT_DEFAULT_RADIUS,
     SCATTER_POINT_MAX_RADIUS,
     SCATTER_POINT_MIN_RADIUS,
@@ -304,6 +307,91 @@ describe("label point strategies", () => {
             },
         })
         expect(chartState.allPoints[0].label).toEqual("1")
+    })
+})
+
+describe("scatter end labels", () => {
+    const table = new OwidTable(
+        [
+            ["entityName", "year", "x", "y"],
+            ["World", 2022, 1, 2],
+            ["World", 2023, 2, 1],
+        ],
+        numericDefs("x", "y")
+    )
+
+    function visibleLabels({
+        hover,
+        ...config
+    }: Partial<GrapherProgrammaticInterface> & {
+        hover?: boolean
+    }): ScatterLabel[] {
+        const chartState = makeScatterChartState(table, {
+            selectedEntityNames: ["World"],
+            ...config,
+        })
+        const chart = new ScatterPlotChart({ chartState })
+        if (hover) chart["onScatterMouseEnter"](chartState.series[0])
+        const points = new ScatterPointsWithLabels(
+            chart["points"].props as ScatterPointsWithLabelsProps
+        )
+        return points["renderSeries"][0].allLabels.filter(
+            (label) => !label.isHidden
+        )
+    }
+
+    it.each([
+        { hideSeriesLabels: true, hideConnectedScatterLines: false },
+        { hideSeriesLabels: true, hideConnectedScatterLines: true },
+        { hideSeriesLabels: false, hideConnectedScatterLines: true },
+    ])(
+        "labels the last year with hideSeriesLabels=$hideSeriesLabels and hideConnectedScatterLines=$hideConnectedScatterLines",
+        (config) => {
+            const labels = visibleLabels(config)
+            expect(labels.map((label) => label.text)).toEqual(["2022", "2023"])
+            const [start, end] = labels
+            expect(end).toMatchObject({
+                isEnd: true,
+                fontSize: start.fontSize,
+                fontWeight: 400,
+            })
+            expect(end.bounds.width).toBe(
+                Bounds.forText("2023", { fontSize: start.fontSize }).width
+            )
+        }
+    )
+
+    it("leaves a single point unlabelled when entity names are hidden", () => {
+        expect(
+            visibleLabels({ hideSeriesLabels: true, minTime: 2023 })
+        ).toEqual([])
+    })
+
+    it("keeps background series unlabelled when entity names are hidden", () => {
+        expect(
+            visibleLabels({ hideSeriesLabels: true, selectedEntityNames: [] })
+        ).toEqual([])
+    })
+
+    it.each([false, true])(
+        "ends a selected series with its name when labels are visible (hover=%s)",
+        (hover) => {
+            const labels = visibleLabels({ hideSeriesLabels: false, hover })
+            expect(labels.map((label) => label.text)).toEqual(["2022", "World"])
+            const end = labels[1]
+            expect(end).toMatchObject({ isEnd: true, fontWeight: 700 })
+            expect(end.bounds.width).toBe(
+                Bounds.forText("World", {
+                    fontSize: end.fontSize,
+                    fontWeight: 700,
+                }).width
+            )
+        }
+    )
+
+    it("shows the final year once when the tooltip supplies the entity name", () => {
+        const labels = visibleLabels({ selectedEntityNames: [], hover: true })
+        expect(labels.map((label) => label.text)).toEqual(["2022", "2023"])
     })
 })
 

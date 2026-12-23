@@ -30,6 +30,19 @@ export const labelPriority = (label: ScatterLabel): number => {
     return priority
 }
 
+function pointLabelFontSize(
+    isSubtleForeground: boolean,
+    hideConnectedScatterLines: boolean,
+    baseFontSize: number
+): number {
+    const size = hideConnectedScatterLines
+        ? SCATTER_LABEL_FONT_SIZE_WHEN_HIDDEN_LINES
+        : isSubtleForeground
+          ? 8
+          : 9
+    return scaleFontSize(size, baseFontSize)
+}
+
 // Create the start year label for a series
 export const makeStartLabel = (
     series: ScatterRenderSeries,
@@ -40,13 +53,11 @@ export const makeStartLabel = (
     // No room to label the year if it's a single point
     if (!series.isForeground || series.points.length <= 1) return undefined
 
-    const fontSize = hideConnectedScatterLines
-        ? scaleFontSize(SCATTER_LABEL_FONT_SIZE_WHEN_HIDDEN_LINES, baseFontSize)
-        : series.isForeground
-          ? isSubtleForeground
-              ? scaleFontSize(8, baseFontSize)
-              : scaleFontSize(9, baseFontSize)
-          : scaleFontSize(7, baseFontSize)
+    const fontSize = pointLabelFontSize(
+        isSubtleForeground,
+        hideConnectedScatterLines,
+        baseFontSize
+    )
     const firstValue = series.points[0]
     const nextValue = series.points[1]
     const nextSegment = nextValue.position.subtract(firstValue.position)
@@ -98,19 +109,14 @@ export const makeMidLabels = (
     )
         return []
 
-    const fontSize = hideConnectedScatterLines
-        ? scaleFontSize(SCATTER_LABEL_FONT_SIZE_WHEN_HIDDEN_LINES, baseFontSize)
-        : series.isForeground
-          ? isSubtleForeground
-              ? scaleFontSize(8, baseFontSize)
-              : scaleFontSize(9, baseFontSize)
-          : scaleFontSize(7, baseFontSize)
+    const fontSize = pointLabelFontSize(
+        isSubtleForeground,
+        hideConnectedScatterLines,
+        baseFontSize
+    )
     const fontWeight = 400
 
-    // label all the way to the end for the tooltip series, otherwise to n-1
-    const lastIndex = series.isTooltip && !series.isFocus ? Infinity : -1
-
-    return series.points.slice(1, lastIndex).map((v, i) => {
+    return series.points.slice(1, -1).map((v, i) => {
         const prevPos = i > 0 && series.points[i - 1].position
         const prevSegment = prevPos && v.position.subtract(prevPos)
         const nextPos = series.points[i + 1].position
@@ -167,27 +173,18 @@ export const makeMidLabels = (
     })
 }
 
-// Make the end label (entity label) for a series. Will be pushed
-// slightly out based on the direction of the series if multiple values
-// are present
-// This is also the one label in the case of a single point
+// Position the end label along the final segment, or above a single point.
 export const makeEndLabel = (
     series: ScatterRenderSeries,
     isSubtleForeground: boolean,
     hideConnectedScatterLines: boolean,
-    baseFontSize: number
-): ScatterLabel => {
+    baseFontSize: number,
+    hideEntityLabels: boolean
+): ScatterLabel | undefined => {
     const lastValue = R.last(series.points) as ScatterRenderPoint
     const lastPos = lastValue.position
-    const fontSize = hideConnectedScatterLines
-        ? scaleFontSize(SCATTER_LABEL_FONT_SIZE_WHEN_HIDDEN_LINES, baseFontSize)
-        : roundFontSize(
-              series.fontSize *
-                  (series.isForeground ? (isSubtleForeground ? 1.2 : 1.3) : 1.1)
-          )
-    const fontWeight =
-        series.isForeground && !hideConnectedScatterLines ? 700 : 400
 
+    // The arrowhead needs this direction even when there is no label.
     let offsetVector = PointVector.up
     if (series.points.length > 1) {
         const prevValue = series.points[series.points.length - 2]
@@ -196,16 +193,40 @@ export const makeEndLabel = (
     }
     series.offsetVector = offsetVector
 
+    // The tooltip supplies the name for an unfocused series. With lines
+    // hidden, foreground points already use point labels.
+    const hideEntityName =
+        hideEntityLabels ||
+        (series.isTooltip && !series.isFocus && !hideConnectedScatterLines)
+    if (hideEntityName && (!series.isForeground || series.points.length === 1))
+        return undefined
+
+    const usePointStyle = hideConnectedScatterLines || hideEntityName
+    const text =
+        series.isForeground && usePointStyle ? lastValue.label : series.text
+    const fontSize = usePointStyle
+        ? pointLabelFontSize(
+              isSubtleForeground,
+              hideConnectedScatterLines,
+              baseFontSize
+          )
+        : roundFontSize(
+              series.fontSize *
+                  (series.isForeground ? (isSubtleForeground ? 1.2 : 1.3) : 1.1)
+          )
+    const fontWeight = series.isForeground && !usePointStyle ? 700 : 400
+
     const labelPos = lastPos.add(
         offsetVector
             .normalize()
             .times(series.points.length === 1 ? lastValue.size + 1 : 5)
     )
 
-    let labelBounds = Bounds.forText(series.text, {
+    let labelBounds = Bounds.forText(text, {
         x: labelPos.x,
         y: labelPos.y,
-        fontSize: fontSize,
+        fontSize,
+        fontWeight,
     })
 
     if (labelPos.x < lastPos.x)
@@ -218,12 +239,7 @@ export const makeEndLabel = (
         })
 
     return {
-        text:
-            hideConnectedScatterLines && series.isForeground
-                ? lastValue.label
-                : series.isTooltip && !series.isFocus
-                  ? "" // don't doubly label the series name when the tooltip is visible
-                  : series.text,
+        text,
         fontSize,
         fontWeight,
         color: lastValue.color,
